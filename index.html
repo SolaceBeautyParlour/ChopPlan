@@ -12,6 +12,7 @@
 <div class="step hidden"><h2>What do you already have?</h2><p>Tap an ingredient and enter the quantity you have.</p><div id="pantryTiles" class="tiles"></div><label>Pantry quantities</label><textarea id="stock" rows="4" placeholder="rice: 2 kg"></textarea></div>
 <div class="step hidden"><h2>Cooking preferences</h2><label>Cooking level</label><select id="level"><option>Beginner</option><option>Intermediate</option><option>Pro</option></select><label>Food name language</label><select id="lang"><option>English</option><option>Ghanaian / Twi</option><option>Pidgin</option></select><p class="muted">One main meal daily; freeze portions for later days. Prices are retail estimates, not live quotes.</p></div>
 <p id="error" class="warn hidden"></p><div class="actions"><button type="button" id="prevStep" class="alt">Back</button><button type="button" id="nextStep">Continue →</button><button type="submit" id="finishStep" class="hidden">Generate my week</button></div></form></div>
+<div id="library" class="hidden"><h1>Recipe library</h1><input id="recipeSearch" placeholder="Search Ghanaian dishes…" oninput="renderLibrary()"><p id="recipeCount"></p><div id="recipeList" class="grid"></div></div>
 <div id="plan" class="hidden"><h1>Weekly meal plan</h1><div id="planout"></div></div>
 <div id="shop" class="hidden"><h1>Shopping list</h1><div id="shopout"></div></div>
 <div id="prices" class="hidden"><h1>Market prices</h1><p>Change unit prices to what you actually see at your shop. Prices are per unit shown. Edits apply to the next generated plan.</p><div id="priceout"></div><button onclick="resetPrices()" class="alt">Reset estimates</button></div>
@@ -52,10 +53,143 @@ const R=[
 ['Gari & beans','Gob3','🥣',45,{gari:.2,beans:.25,palm_oil:.04,onion:.08,pepper:.01,seasoning:.05},'Boil soaked beans until tender. Fry onion and pepper in palm oil, stir in beans and seasoning. Serve with gari moistened with clean water.'],
 ['Okro stew','Okro soup with banku','🥘',45,{okro:.3,maize_dough:.25,cassava_dough:.2,onion:.08,tomato:.1,palm_oil:.03,seasoning:.05},'Cook fermented maize and cassava dough with water, stirring until firm. Chop okro. Cook onion and tomato in palm oil, add okro and water; simmer until tender.']
 ];
-const allergens={peanuts:['groundnut'],peanut:['groundnut'],nuts:['groundnut'],groundnut:['groundnut'],seafood:['tilapia','koobi','sardine','momoni'],fish:['tilapia','koobi','sardine','momoni'],eggs:['eggs'],egg:['eggs'],gluten:['seasoning'],wheat:['seasoning'],dairy:[],soy:['seasoning'],shellfish:[]};
+// Ghanaian recipe library: modular, household-sized recipes (quantities per person).
+// Prices for added ingredients are editable estimates, not live quotations.
+Object.assign(base,{
+ cocoyam:['Market Items','kg',20,1,'Estimate; verify locally'],millet:['Provisions','kg',25,1,'Estimate; verify locally'],
+ flour:['Provisions','kg',20,1,'Estimate; verify locally'],sugar:['Provisions','kg',20,1,'Estimate; verify locally'],
+ ginger:['Vegetables','kg',40,.25,'Estimate; verify locally'],garlic:['Vegetables','kg',60,.25,'Estimate; verify locally'],
+ cabbage:['Vegetables','kg',18,1,'Estimate; verify locally'],carrot:['Vegetables','kg',30,1,'Estimate; verify locally'],
+ milk:['Provisions','L',30,1,'Estimate; verify locally'],banana:['Market Items','kg',18,1,'Estimate; verify locally'],
+ fish:['Meat/Fish','kg',45,.5,'Estimate: smoked fish; verify locally'],beef:['Meat/Fish','kg',100,.5,'Estimate; verify locally'],
+ pork:['Meat/Fish','kg',90,.5,'Estimate; verify locally'],dawadawa:['Provisions','piece',5,1,'Estimate; verify locally'],
+ egusi:['Provisions','kg',70,.25,'Estimate; verify locally'],hibiscus:['Provisions','kg',40,.25,'Estimate; verify locally'],
+ coconut:['Market Items','each',15,1,'Estimate; verify locally'],bread:['Provisions','loaf',20,1,'Estimate; verify locally'],
+ oats:['Provisions','kg',40,.5,'Estimate; verify locally'],lime:['Vegetables','each',2,1,'Estimate; verify locally']
+});
+Object.assign(names,{millet:'Millet flour',flour:'Wheat flour',fish:'Smoked fish',egusi:'Ground melon seed',dawadawa:'Dawadawa',hibiscus:'Dried hibiscus',cocoyam:'Cocoyam'});
+// Components have complete cooking directions; each combination is a separate meal.
+const C={
+ rice:[{rice:.2},'Rinse rice. Add water according to the packet and a pinch of salt; cover and simmer until tender.'],
+ yam:[{yam:.35},'Peel yam, cut into chunks and boil in salted water until tender; drain.'],
+ plantain:[{plantain:.3},'Peel ripe plantain, cut diagonally and boil in lightly salted water until tender.'],
+ cassava:[{cassava:.3},'Peel cassava thoroughly, remove the woody core and boil in plenty of water until fully tender; discard water.'],
+ cocoyam:[{cocoyam:.3},'Peel cocoyam and boil until fully tender; drain.'],
+ gari:[{gari:.15},'Measure gari into a clean bowl. Moisten lightly with safe water if desired.'],
+ banku:[{maize_dough:.2,cassava_dough:.12},'Mix fermented maize and cassava dough with water. Stir over medium heat until thick, smooth and fully cooked; shape into balls.'],
+ konkonte:[{cassava:.3},'Use food-grade processed cassava flour instead of raw cassava; see the flour option in the ingredient list.'],
+ omo:[{rice:.2},'Cook rice with extra water until very soft. Mash or pound while hot, then shape into balls.'],
+ tz:[{millet:.18},'Whisk millet flour into cool water. Stir into boiling water and cook, stirring vigorously, until smooth and cooked through.'],
+ porridge:[{millet:.08,sugar:.015},'Whisk millet flour into cold water. Pour into boiling water, stirring; simmer until cooked and sweeten to taste.'],
+ oats:[{oats:.08,milk:.15},'Simmer oats in water until soft; stir in milk and heat through.'],
+ stew:[{tomato:.12,onion:.05,pepper:.01,oil:.025,paste:.03},'Fry chopped onion in oil. Add paste, blended tomatoes and pepper; simmer until thick and cooked, stirring often.'],
+ palmstew:[{tomato:.1,onion:.05,pepper:.01,palm_oil:.025},'Warm palm oil gently, fry onion and add blended tomato and pepper. Simmer until the sauce thickens.'],
+ beans:[{beans:.16},'Soak beans, drain and boil in fresh water until completely tender.'],
+ greens:[{kontomire:.12},'Wash and boil kontomire until tender; drain and chop.'],
+ garden:[{garden_eggs:.15},'Boil garden eggs until soft, drain and mash.'],
+ okro:[{okro:.15},'Wash and chop okro. Add to the simmering sauce with a little water and cook until tender.'],
+ egg:[{eggs:1},'Boil eggs until whites and yolks are firm, then peel and add to the hot sauce.'],
+ fish:[{fish:.08},'Remove bones from smoked fish, rinse and simmer in the sauce until heated through.'],
+ sardine:[{sardine:.3},'Drain canned sardines and gently simmer in the sauce until hot.'],
+ chicken:[{chicken:.13},'Season chicken and simmer until fully cooked (74°C at the thickest part); add to sauce.'],
+ beef:[{beef:.12},'Simmer beef in water until tender and fully cooked; add to sauce.'],
+ goat:[{goat:.12},'Simmer goat in water until tender and fully cooked; add to sauce.'],
+ ground:[{groundnut:.07},'Mix groundnut paste with warm water until smooth. Stir into the pot and simmer for 20 minutes, adding water as needed.'],
+ palm:[{palm_nut:.12},'Dilute palm nut concentrate with water and simmer for 20 minutes, stirring.'],
+ melon:[{egusi:.04},'Mix ground melon seed with water into a paste. Spoon into simmering sauce and cook for 15 minutes.'],
+ pepperfresh:[{pepper:.01,onion:.03},'Blend pepper and onion with a little water. Simmer in a small pan for 5 minutes.'],
+ cabbage:[{cabbage:.08,carrot:.05},'Shred cabbage and carrot, wash and stir-fry in the hot sauce until tender.'],
+ friedplant:[{plantain:.3,oil:.025},'Peel ripe plantain, slice and shallow-fry in hot oil until golden and cooked through.'],
+ dawadawa:[{dawadawa:.1},'Crush dawadawa and stir into the simmering sauce; cook for 5 minutes.'],
+ shito:[{shito:.03},'Serve with a little shito, checking the label for allergens.'],
+ bread:[{bread:.12},'Slice bread and serve with the cooked accompaniment.'],
+ banana:[{banana:.15},'Peel and slice banana. Serve with the cooked porridge.'],
+ hibiscus:[{hibiscus:.015,ginger:.01,sugar:.02},'Rinse hibiscus, boil with ginger for 10 minutes, strain, sweeten and chill promptly.'],
+ coconut:[{coconut:.25},'Open coconut safely; grate the flesh and add to the cooked mixture.']
+};
+// A dish is assembled in cooking order; the method remains editable and portion-scaled.
+function addDish(name,parts,kind='Main',mins=45){let ing={},steps=[];for(let k of parts.split(' ')){let [items,method]=C[k];for(let [a,q] of Object.entries(items))ing[a]=(ing[a]||0)+q;steps.push(method)}R.push([name,kind,'🍲',mins,ing,steps.join(' ')]);}
+const dishes=[
+ ['Ampesi & kontomire','yam palmstew greens'],['Boiled plantain & kontomire','plantain palmstew greens'],['Cocoyam & kontomire','cocoyam palmstew greens'],
+ ['Yam & egg stew','yam stew egg'],['Plantain & egg stew','plantain stew egg'],['Cocoyam & egg stew','cocoyam stew egg'],
+ ['Rice & egg stew','rice stew egg'],['Rice & sardine stew','rice stew sardine'],['Yam & sardine stew','yam stew sardine'],['Plantain & sardine stew','plantain stew sardine'],
+ ['Gari & beans stew','beans palmstew gari'],['Fried plantain & beans','beans palmstew friedplant'],['Rice & beans stew','rice beans palmstew'],
+ ['Waakye with egg','beans rice stew egg'],['Waakye with fish','beans rice stew fish'],['Waakye with sardines','beans rice stew sardine'],
+ ['Omo tuo & groundnut soup','omo stew ground'],['Omo tuo & chicken groundnut soup','omo stew chicken ground'],['Omo tuo & fish light soup','omo stew fish'],
+ ['Boiled cassava & plantain with chicken stew','cassava plantain stew chicken'],['Cassava & fish soup','cassava stew fish'],['Banku & okro','banku stew okro'],
+ ['Banku & fish okro','banku stew okro fish'],['Banku & egg stew','banku stew egg'],['Banku & sardine stew','banku stew sardine'],
+ ['Banku & groundnut soup','banku stew ground'],['Banku & palm nut soup','banku stew palm'],['Banku & pepper & fish','banku pepperfresh fish'],
+ ['Tuo zaafi & ayoyo-style greens','tz stew greens'],['Tuo zaafi & groundnut soup','tz stew ground'],['Tuo zaafi & fish soup','tz stew fish'],
+ ['Tuo zaafi & egusi','tz stew melon'],['Tuo zaafi & dawadawa greens','tz stew greens dawadawa'],
+ ['Yam & garden egg stew','yam palmstew garden'],['Plantain & garden egg stew','plantain palmstew garden'],['Cassava & garden egg stew','cassava palmstew garden'],
+ ['Yam & garden egg fish stew','yam palmstew garden fish'],['Yam & garden egg egg stew','yam palmstew garden egg'],
+ ['Yam & groundnut soup','yam stew ground'],['Plantain & groundnut soup','plantain stew ground'],['Rice & groundnut soup','rice stew ground'],
+ ['Rice & palm nut soup','rice stew palm'],['Yam & palm nut soup','yam stew palm'],['Plantain & palm nut soup','plantain stew palm'],
+ ['Rice & chicken stew','rice stew chicken'],['Yam & chicken stew','yam stew chicken'],['Plantain & chicken stew','plantain stew chicken'],
+ ['Rice & beef stew','rice stew beef'],['Yam & beef stew','yam stew beef'],['Rice & goat stew','rice stew goat'],
+ ['Yam & goat stew','yam stew goat'],['Plantain & goat stew','plantain stew goat'],
+ ['Rice & kontomire','rice palmstew greens'],['Gari & kontomire','gari palmstew greens'],['Plantain & kontomire','plantain palmstew greens'],
+ ['Yam & kontomire egg stew','yam palmstew greens egg'],['Rice & kontomire egg stew','rice palmstew greens egg'],
+ ['Yam & kontomire fish stew','yam palmstew greens fish'],['Rice & kontomire fish stew','rice palmstew greens fish'],
+ ['Gari & okro stew','gari palmstew okro'],['Rice & okro stew','rice palmstew okro'],['Yam & okro stew','yam palmstew okro'],
+ ['Rice & okro fish stew','rice palmstew okro fish'],['Yam & okro fish stew','yam palmstew okro fish'],
+ ['Gari & egusi stew','gari palmstew melon'],['Yam & egusi stew','yam palmstew melon'],['Rice & egusi stew','rice palmstew melon'],
+ ['Yam & egusi fish stew','yam palmstew melon fish'],['Plantain & egusi stew','plantain palmstew melon'],
+ ['Gari & beans with egg','beans palmstew egg gari'],['Gari & beans with sardines','beans palmstew sardine gari'],
+ ['Gari & beans with fish','beans palmstew fish gari'],['Plantain & beans with egg','beans palmstew egg friedplant'],
+ ['Plantain & beans with fish','beans palmstew fish friedplant'],['Rice & beans with egg','rice beans palmstew egg'],
+ ['Rice & beans with fish','rice beans palmstew fish'],['Rice & beans with sardines','rice beans palmstew sardine'],
+ ['Rice & dawadawa stew','rice palmstew dawadawa'],['Yam & dawadawa stew','yam palmstew dawadawa'],
+ ['Rice & dawadawa greens','rice palmstew dawadawa greens'],['Tuo zaafi & dawadawa soup','tz palmstew dawadawa'],
+ ['Rice & fresh pepper fish','rice pepperfresh fish'],['Yam & fresh pepper fish','yam pepperfresh fish'],['Cassava & fresh pepper fish','cassava pepperfresh fish'],
+ ['Boiled plantain & pepper sardines','plantain pepperfresh sardine'],['Yam & pepper sardines','yam pepperfresh sardine'],
+ ['Rice & pepper eggs','rice pepperfresh egg'],['Yam & pepper eggs','yam pepperfresh egg'],
+ ['Rice & cabbage stew','rice stew cabbage'],['Rice & cabbage egg stew','rice stew cabbage egg'],['Rice & cabbage fish stew','rice stew cabbage fish'],
+ ['Yam & cabbage stew','yam stew cabbage'],['Yam & cabbage egg stew','yam stew cabbage egg'],
+ ['Rice & cabbage chicken stew','rice stew cabbage chicken'],['Rice & cabbage sardines','rice stew cabbage sardine'],
+ ['Bread & egg stew','stew egg bread'],['Bread & sardine stew','stew sardine bread'],['Bread & beans stew','beans stew bread'],
+ ['Hausa koko','porridge','Breakfast',25],['Hausa koko & banana','porridge banana','Breakfast',25],
+ ['Oats porridge','oats','Breakfast',15],['Oats & banana','oats banana','Breakfast',15],
+ ['Millet porridge & bread','porridge bread','Breakfast',25],['Millet porridge & coconut','porridge coconut','Breakfast',25],
+ ['Sobolo','hibiscus','Drink',25]
+];
+for(let [name,parts,kind,mins] of dishes)addDish(name,parts,kind||'Main',mins||50);
+// Additional traditional dishes and snacks. Quantities per person.
+function special(name,kind,min,ing,method){R.push([name,kind,'🍲',min,ing,method]);}
+special('Angwa mo','Main',35,{rice:.2,onion:.06,palm_oil:.03,seasoning:.04},'Rinse rice. Fry sliced onion in palm oil until fragrant. Add rice, salt and water to cover; simmer covered until tender.');
+special('Gari fortor','Main',30,{gari:.15,onion:.05,tomato:.1,oil:.025,pepper:.01,eggs:1},'Fry onion, tomato and pepper in oil until cooked. Scramble in the egg until firm. Sprinkle in lightly moistened gari and stir until hot and evenly mixed.');
+special('Aprapransa','Main',45,{maize:.1,palm_nut:.15,onion:.05,tomato:.08,pepper:.01,seasoning:.04},'Simmer diluted palm nut concentrate with blended onion, tomato and pepper for 20 minutes. Toast maize flour in a dry pan until fragrant. Stir flour gradually into the soup and cook until thick and fully cooked.');
+special('Tatale','Breakfast',35,{plantain:.3,maize:.04,onion:.03,ginger:.01,pepper:.005,oil:.03},'Mash ripe plantain with grated onion, ginger and pepper. Stir in maize flour to make a thick batter. Shallow-fry small pancakes in hot oil until golden and cooked through.');
+special('Bofrot','Snack',90,{flour:.12,sugar:.02,oil:.04,yeast:.002},'Mix flour, sugar, a pinch of salt and baker’s yeast with warm water into a thick batter. Cover and leave to rise until doubled. Spoon into hot oil and fry in batches until golden and cooked in the centre.');
+special('Kelewele','Snack',30,{plantain:.3,ginger:.015,pepper:.01,oil:.035},'Peel ripe plantain and cut into cubes. Blend ginger and pepper with a pinch of salt and toss with plantain. Fry in hot oil until golden and cooked through.');
+special('Fante fante fish stew','Main',40,{fish:.15,palm_oil:.03,tomato:.15,onion:.06,pepper:.01,rice:.2},'Cook rice separately in water. Fry onion in palm oil, add blended tomato and pepper and simmer with a little water. Add deboned fish and simmer until hot and cooked. Serve with rice.');
+special('Oto (mashed yam)','Main',35,{yam:.4,onion:.05,palm_oil:.03,eggs:1},'Peel and boil yam until soft. Boil egg until firm. Mash yam with a little cooking water. Warm palm oil and fry sliced onion; mix into yam and serve with peeled egg.');
+special('Tubaani','Main',65,{beans:.2,onion:.05,palm_oil:.025,pepper:.01},'Soak beans, remove skins and blend with water into a smooth thick batter. Beat until light, add salt and steam in heatproof bowls until set and cooked through. Fry onion and pepper in palm oil and spoon over.');
+special('Koose','Snack',50,{beans:.18,onion:.05,pepper:.01,oil:.04},'Soak beans, rub off skins and blend with onion and pepper using a little water. Beat batter until fluffy. Fry spoonfuls in hot oil until golden and cooked in the middle.');
+special('Koko with koose','Breakfast',60,{millet:.08,beans:.12,onion:.03,pepper:.005,oil:.03,ginger:.01},'Soak and dehull beans, blend with onion and pepper and beat until fluffy. Fry spoonfuls in hot oil until cooked through. Whisk millet flour and ginger into cold water, then simmer in boiling water until cooked. Serve together.');
+special('Tom brown porridge','Breakfast',20,{maize:.08,sugar:.015},'Toast maize flour gently in a dry pan until fragrant. Whisk with cold water, pour into boiling water and simmer, stirring, until cooked. Sweeten to taste.');
+special('Rice water','Breakfast',40,{rice:.1,milk:.1,sugar:.015},'Rinse rice and simmer in plenty of water until very soft. Stir in milk and heat through. Sweeten to taste.');
+special('Ayoyo soup with tuo zaafi','Main',45,{millet:.18,kontomire:.15,dawadawa:.1,onion:.05,pepper:.01},'Prepare millet dough by whisking flour into water and stirring into boiling water until smooth and cooked. Simmer chopped leaves with onion, pepper and crushed dawadawa in water until tender. Use ayoyo leaves instead of kontomire if available.');
+// Replace the leaf proxy with the actual ingredient so allergy and shopping checks stay accurate.
+base.ayoyo=['Vegetables','bunch',10,1,'Estimate; verify locally'];names.ayoyo='Ayoyo leaves';R[R.length-1][4].ayoyo=1;delete R[R.length-1][4].kontomire;R[R.length-1][5]=R[R.length-1][5].replace('chopped leaves','chopped ayoyo leaves').replace(' Use ayoyo leaves instead of kontomire if available.','');
+special('Konkonte & groundnut soup','Main',55,{cassava_flour:.16,groundnut:.07,tomato:.1,onion:.05,pepper:.01},'Blend groundnut paste with water, tomato, onion and pepper; simmer for 25 minutes, stirring. Mix food-grade cassava flour with water and cook over heat, stirring until smooth and fully cooked. Serve with soup.');
+base.cassava_flour=['Provisions','kg',25,1,'Estimate; verify locally'];names.cassava_flour='Cassava flour';
+special('Wasawasa','Main',55,{yam_flour:.18,onion:.05,palm_oil:.03,pepper:.01},'Moisten food-grade yam flour with water and rub into small grains. Steam over boiling water until fully cooked, breaking up lumps. Fry onion and pepper in palm oil and toss through the steamed flour.');
+base.yam_flour=['Provisions','kg',30,1,'Estimate; verify locally'];names.yam_flour='Yam flour';
+special('Kelewele & beans','Main',60,{plantain:.3,beans:.16,ginger:.01,pepper:.01,oil:.03,onion:.05},'Soak and boil beans until tender. Fry onion and pepper and stir into beans. Cube ripe plantain, season with ginger and fry until golden and cooked. Serve together.');
+special('Koko & banana','Breakfast',25,{millet:.08,banana:.15,ginger:.005,sugar:.015},'Whisk millet flour and grated ginger into cold water. Stir into boiling water and simmer until cooked. Sweeten and serve with peeled banana.');
+special('Ghanaian yam chips','Snack',35,{yam:.35,oil:.04,pepper:.01,onion:.03},'Peel yam and cut into chips. Parboil until just tender, drain and pat dry. Fry until golden and cooked through. Blend onion and pepper with a little water and simmer for 5 minutes as a dip.');
+special('Fried ripe plantain & egg','Breakfast',30,{plantain:.3,eggs:1,oil:.03,onion:.04,tomato:.08},'Slice ripe plantain and fry until golden and cooked. Fry onion and tomato in a separate pan until soft. Add beaten egg and stir until set. Serve together.');
+special('Sobolo with pineapple-free ginger','Drink',25,{hibiscus:.015,ginger:.015,sugar:.02},'Rinse dried hibiscus. Simmer with sliced ginger in water for 10 minutes. Strain, sweeten and chill promptly.');
+base.yeast=['Provisions','kg',12,.01,'Estimate: 10g sachet'];names.yeast='Yeast';
+// Refine traditional methods and include sorghum leaves in waakye.
+base.waakye_leaves=['Market Items','piece',5,1,'Estimate: bundle; verify locally'];names.waakye_leaves='Waakye leaves';
+for(let r of R){if(r[0]==='Waakye'||r[0].startsWith('Waakye with')){r[4].waakye_leaves=.5;r[5]='Soak beans for 3–4 hours or overnight. Drain and boil in fresh water until nearly tender. Add washed dried sorghum leaves and simmer for 5 minutes; remove leaves. Add rinsed rice, salt and enough water to cook. Cover and simmer until rice and beans are tender, adding water if needed. Prepare the listed accompaniments separately and serve together.';}}
+// Clarify that combinations are household adaptations, not exact regional originals.
+const allergens={peanuts:['groundnut'],peanut:['groundnut'],nuts:['groundnut'],groundnut:['groundnut'],seafood:['tilapia','koobi','sardine','momoni','fish'],fish:['tilapia','koobi','sardine','momoni','fish'],eggs:['eggs'],egg:['eggs'],gluten:['seasoning','flour','bread'],wheat:['seasoning','flour','bread'],dairy:['milk'],soy:['seasoning'],shellfish:[]};
 const allergyOptions=['Peanuts','Tree nuts','Fish','Shellfish','Eggs','Milk','Wheat','Gluten','Soy','Sesame','Mustard','Celery','Sulphites','Lupin','Molluscs'];
 const dislikeOptions=['Okro','Pork','Kontomire','Garden eggs','Groundnut paste','Fish','Chicken','Goat','Eggs','Beans','Rice','Yam','Plantain','Cassava','Gari','Tomatoes','Onions','Pepper','Palm oil','Vegetable oil','Koobi','Momoni','Sardines','Shito','Maize dough','Cassava dough','Palm nut concentrate','Tomato paste','Seasoning'];
-const extraAllergens={ 'tree nuts':['groundnut'],milk:[],dairy:[],wheat:['seasoning'],gluten:['seasoning'],soy:['seasoning'],sesame:['seasoning'],mustard:['seasoning'],celery:['seasoning'],sulphites:['seasoning'],lupin:['beans'],molluscs:['tilapia','koobi','sardine','momoni'],shellfish:['tilapia','koobi','sardine','momoni']};
+const extraAllergens={ 'tree nuts':['groundnut'],milk:['milk'],dairy:['milk'],wheat:['seasoning','flour','bread'],gluten:['seasoning','flour','bread'],soy:['seasoning'],sesame:['seasoning'],mustard:['seasoning'],celery:['seasoning'],sulphites:['seasoning'],lupin:['beans'],molluscs:['tilapia','koobi','sardine','momoni','fish','shito'],shellfish:['tilapia','koobi','sardine','momoni','fish']};
 Object.assign(allergens,extraAllergens);
 for(let [id,opts] of [['allergyChoices',allergyOptions],['dislikeChoices',dislikeOptions]]) $(id).innerHTML=opts.map(x=>`<label class="chip"><input type="checkbox" value="${esc(x)}"> ${esc(x)}</label>`).join('');
 function selected(id){return [...$(id).querySelectorAll('input:checked')].map(x=>x.value).join(',')}
@@ -65,17 +199,17 @@ function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
 function price(k){return (prices[k]??base[k][2])/base[k][3]}
 function packPrice(k){return prices[k]??base[k][2]}
 const money=n=>'GH₵'+n.toFixed(2);
-function go(id){['home','setup','plan','shop','prices'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.id===id));if(id==='prices')renderPrices();if(id==='plan')renderPlan();if(id==='shop')renderShop();if(id==='home')summary();window.scrollTo(0,0)}
-$('nav').innerHTML=[['home','⌂','Home'],['setup','✎','Plan'],['plan','🍲','Meals'],['shop','🛒','Shop'],['prices','₵','Prices']].map(([id,i,t])=>`<button data-id="${id}" onclick="go('${id}')"><span>${i}</span>${t}</button>`).join('');
+function go(id){['home','setup','plan','shop','prices','library'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.id===id));if(id==='library')renderLibrary();if(id==='prices')renderPrices();if(id==='plan')renderPlan();if(id==='shop')renderShop();if(id==='home')summary();window.scrollTo(0,0)}
+$('nav').innerHTML=[['home','⌂','Home'],['setup','✎','Plan'],['plan','🍲','Meals'],['shop','🛒','Shop'],['prices','₵','Prices'],['library','📖','Recipes']].map(([id,i,t])=>`<button data-id="${id}" onclick="go('${id}')"><span>${i}</span>${t}</button>`).join('');
 function title(r){return r[0]}
 function foodname(r){let l=saved?.lang;return l==='Ghanaian / Twi'?({'Groundnut stew':'Nkate nkwan','Palm nut soup':'Abenkwan','Light soup':'Nkrakra','Gari & beans':'Gobɛ','Kontomire stew':'Kontomire abom'}[r[0]]||r[0]):l==='Pidgin'?r[0]+' (chop)':r[0]}
 function recipe(i,n=1){let r=R[i];$('modalbody').innerHTML=`<h2>${r[2]} ${esc(foodname(r))}</h2><p>${esc(r[1])} · ${r[3]} min</p><h3>Ingredients</h3><p class="muted">Approximate quantities for ${n} portions. Seasoning is measured as a fraction of a 24-cube pack; adjust to taste. Weigh produce where possible.</p><ul>${Object.entries(r[4]).map(([k,q])=>`<li>${label(k)}: ${(q*n).toFixed(2)} ${base[k][1]}</li>`).join('')}</ul><h3>Method</h3><div class="recipe">${esc(r[5]).split('. ').map((x,j)=>`${j+1}. ${x}`).join('\n')}</div><p class="warn">Cool leftovers within 2 hours (1 hour in very hot conditions). Refrigerate at 4°C or below; use within 3–4 days, or freeze promptly. Reheat to 74°C. Cool rice quickly and refrigerate within 1 hour; use within 24 hours or freeze.</p>`;$('modal').showModal()}
 $('favorites').innerHTML=R.slice(0,6).map((r,i)=>`<div class="panel food"><div class="foodart">${r[2]}</div><div class="foodbody"><b>${r[0]}</b><p class="muted">${r[1]}</p><button class="alt" onclick="recipe(${i})">Recipe</button></div></div>`).join('');
 function summary(){ $('summary').innerHTML=saved?`<section><h2>Your saved week</h2><p>${saved.people} people · ${saved.days.length} cooking days</p><b>${money(saved.total)} estimated</b><p><button onclick="go('plan')">Open plan</button></p></section>`:''}
 function parseStock(s){let out={};for(let line of s.split('\n')){if(!line.trim())continue;let m=line.match(/^\s*([^:]+):\s*(\d+(?:\.\d+)?)\s*(kg|l|bunch|tin|each|pack|piece|jar)?\s*$/i);if(!m)throw Error('Use one item per line, e.g. rice: 2 kg.');let k=Object.keys(base).find(k=>[k,label(k)].some(n=>n.toLowerCase().replace(/_/g,' ')===m[1].trim().toLowerCase()));if(!k)throw Error('Unknown pantry item: '+m[1]+'. Use a name from Prices.');if(m[3]&&m[3].toLowerCase()!==base[k][1].toLowerCase())throw Error('Use '+base[k][1]+' for '+label(k));out[k]=(out[k]||0)+Number(m[2])}return out}
-function blocked(){let words=([$('allergy').value,$('dislike').value,selected('allergyChoices'),selected('dislikeChoices')].join(',')).toLowerCase().split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);let set=new Set();const aliases={'tomatoes':'tomato','onions':'onion','eggs':'eggs','beans':'beans','garden eggs':'garden eggs','groundnut paste':'groundnut paste','vegetable oil':'vegetable oil','palm oil':'palm oil','maize dough':'maize dough','cassava dough':'cassava dough','seasoning':'seasoning','goat':'goat','fish':'fish','pork':'pork','kontomire':'kontomire','plantain':'plantain','rice':'rice','okro':'okro'};for(let w of words){if(w==='pork')continue;w=aliases[w]||w;if(allergens[w])allergens[w].forEach(k=>set.add(k));for(let k of Object.keys(base))if(k.replace(/_/g,' ').includes(w)||label(k).toLowerCase().includes(w))set.add(k);if(!allergens[w]&&!Object.keys(base).some(k=>k.replace(/_/g,' ').includes(w)||label(k).toLowerCase().includes(w)))throw Error('Unrecognized restriction: '+w+'. Please use an ingredient name from Prices; check packaged ingredients yourself.')}if(['No Pork','Halal'].includes($('diet').value))set.add('seasoning');if($('diet').value==='Vegetarian')['chicken','goat','tilapia','koobi','sardine','gizzard','momoni','seasoning'].forEach(k=>set.add(k));return set}
+function blocked(){let words=([$('allergy').value,$('dislike').value,selected('allergyChoices'),selected('dislikeChoices')].join(',')).toLowerCase().split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);let set=new Set();const aliases={'tomatoes':'tomato','onions':'onion','eggs':'eggs','beans':'beans','garden eggs':'garden eggs','groundnut paste':'groundnut paste','vegetable oil':'vegetable oil','palm oil':'palm oil','maize dough':'maize dough','cassava dough':'cassava dough','seasoning':'seasoning','goat':'goat','fish':'fish','pork':'pork','kontomire':'kontomire','plantain':'plantain','rice':'rice','okro':'okro'};for(let w of words){w=aliases[w]||w;if(allergens[w])allergens[w].forEach(k=>set.add(k));for(let k of Object.keys(base))if(k.replace(/_/g,' ').includes(w)||label(k).toLowerCase().includes(w))set.add(k);if(!allergens[w]&&!Object.keys(base).some(k=>k.replace(/_/g,' ').includes(w)||label(k).toLowerCase().includes(w)))throw Error('Unrecognized restriction: '+w+'. Please use an ingredient name from Prices; check packaged ingredients yourself.')}if(['No Pork','Halal'].includes($('diet').value)){set.add('seasoning');set.add('pork');set.add('shito');}if($('diet').value==='Vegetarian')['chicken','goat','tilapia','koobi','sardine','gizzard','momoni','fish','beef','pork','seasoning'].forEach(k=>set.add(k));return set}
 function build(days,people,stock){let need={};for(let d of days){for(let [k,q] of Object.entries(R[d.i][4]))need[k]=(need[k]||0)+q*people*d.portions}let list=Object.entries(need).map(([k,q])=>{let unit=base[k][1],net=Math.max(0,q-(stock[k]||0));if(['each','tin','pack','piece','jar','bunch'].includes(unit))net=Math.ceil(net-1e-9);else net=Math.ceil(net*100-1e-9)/100;let pack=base[k][3], packs=Math.ceil((net-1e-9)/pack);return {k,q,net:packs*pack,packs,cost:packs*packPrice(k),unit,bought:false}}).filter(x=>x.net>0);return {list,total:list.reduce((a,x)=>a+x.cost,0)}}
-$('form').onsubmit=e=>{e.preventDefault();try{let stock=parseStock($('stock').value),ban=blocked(),people=+$('people').value,cooks=+$('cooks').value,budget=+$('budget').value,diet=$('diet').value;let allowed=R.map((r,i)=>i).filter(i=>Object.keys(R[i][4]).every(k=>!ban.has(k)));if(!allowed.length)throw Error('No safe recipes match these restrictions. Change your selections.');let days=[],week=[];let indices=Array.from({length:cooks},(_,i)=>Math.floor(i*7/cooks));let pool=allowed.slice().sort((a,b)=>{let cost=i=>Object.entries(R[i][4]).reduce((s,[k,q])=>s+q*price(k),0);return $('mood').value==='Quick'?R[a][3]-R[b][3]:cost(a)-cost(b)});for(let j=0;j<cooks;j++){let i=pool[j%pool.length],portions=(indices[j+1]??7)-indices[j];days.push({i,day:indices[j],portions})}let result=build(days,people,stock),swaps=[];if(result.total>budget){for(let j=0;j<days.length;j++){let old=days[j].i;for(let candidate of pool){let trial=days.map((d,n)=>n===j?{...d,i:candidate}:d);let b=build(trial,people,stock);if(b.total<result.total-.01){days=trial;result=b;}}if(days[j].i!==old)swaps.push(R[old][0]+' → '+R[days[j].i][0]);if(result.total<=budget)break}}
+$('form').onsubmit=e=>{e.preventDefault();try{let stock=parseStock($('stock').value),ban=blocked(),people=+$('people').value,cooks=+$('cooks').value,budget=+$('budget').value,diet=$('diet').value;let allowed=R.map((r,i)=>i).filter(i=>R[i][1]==='Main' && Object.keys(R[i][4]).every(k=>!ban.has(k)));if(!allowed.length)throw Error('No safe recipes match these restrictions. Change your selections.');let days=[],week=[];let indices=Array.from({length:cooks},(_,i)=>Math.floor(i*7/cooks));let pool=allowed.slice().sort((a,b)=>{let cost=i=>Object.entries(R[i][4]).reduce((s,[k,q])=>s+q*price(k),0);return $('mood').value==='Quick'?R[a][3]-R[b][3]:cost(a)-cost(b)});for(let j=0;j<cooks;j++){let i=pool[j%pool.length],portions=(indices[j+1]??7)-indices[j];days.push({i,day:indices[j],portions})}let result=build(days,people,stock),swaps=[];if(result.total>budget){for(let j=0;j<days.length;j++){let old=days[j].i;for(let candidate of pool){let trial=days.map((d,n)=>n===j?{...d,i:candidate}:d);let b=build(trial,people,stock);if(b.total<result.total-.01){days=trial;result=b;}}if(days[j].i!==old)swaps.push(R[old][0]+' → '+R[days[j].i][0]);if(result.total<=budget)break}}
 saved={days,people,budget,stock,market:$('market').value,lang:$('lang').value,level:$('level').value,slot:$('mealSlot').value,diet,swaps,...result};save('cp_plan_v2',saved);$('error').classList.add('hidden');go('plan')}catch(err){$('error').textContent=err.message;$('error').classList.remove('hidden')}};
 const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 function budgetBox(){let spent=saved.list.filter(x=>x.bought).reduce((s,x)=>s+x.cost,0),remain=saved.budget-spent;return `<section><small>Estimated shopping total</small><h1>${money(saved.total)}</h1><div class="bar"><i style="width:${Math.min(100,saved.total/saved.budget*100)}%;background:${saved.total>saved.budget?'#c66b20':'#258650'}"></i></div><p>Budget ${money(saved.budget)} · ${saved.total>saved.budget?'Over by '+money(saved.total-saved.budget):'Planned spare '+money(saved.budget-saved.total)}</p><small>Bought: ${money(spent)} · Cash remaining: ${money(remain)}</small></section>`}
@@ -97,4 +231,5 @@ $('pantryTiles').innerHTML=Object.keys(base).map(k=>`<button type="button" data-
 $('pantryTiles').querySelectorAll('button').forEach(b=>b.onclick=()=>{let k=b.dataset.k, name=label(k), lines=$('stock').value.split('\n').filter(x=>x.trim()), idx=lines.findIndex(x=>x.split(':')[0].trim().toLowerCase()===name.toLowerCase());if(idx>=0){lines.splice(idx,1);b.classList.remove('chosen')}else{let q=prompt('How much '+name+' do you have? Enter quantity in '+base[k][1], '1');if(q===null||!q.trim()||!Number.isFinite(+q)||+q<0)return;lines.push(name+': '+q+' '+base[k][1]);b.classList.add('chosen')}$('stock').value=lines.join('\n')});
 showStep();
 go('home');
+function renderLibrary(){let q=$('recipeSearch').value.toLowerCase(),items=R.map((r,i)=>({r,i})).filter(({r})=>(r[0]+' '+r[1]).toLowerCase().includes(q));$('recipeCount').textContent=items.length+' recipes · household adaptations and traditional dishes. Weekly affordability depends on household size, pantry and local prices.';$('recipeList').innerHTML=items.map(({r,i})=>`<div class="panel food"><div class="foodart">${r[2]}</div><div class="foodbody"><b>${esc(r[0])}</b><p class="muted">${esc(r[1])} · ${r[3]} min</p><button onclick="recipe(${i})">View recipe</button></div></div>`).join('')}
 </script></html>
